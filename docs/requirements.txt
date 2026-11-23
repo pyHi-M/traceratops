@@ -6,3 +6,4 @@ sphinx-argparse
 sphinx-panels
 nbsphinx
 ipython
+PyYAML

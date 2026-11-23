@@ -1,0 +1,19 @@
+format_version: "1.0"
+distance_unit: um
+cutoff: 0.25
+
+pairs:
+  EP: [5, 15]
+  E1P1: [6, 14]
+
+states:
+  both_close:
+    close: [EP, E1P1]
+  EP_only:
+    close: [EP]
+    far: [E1P1]
+  E1P1_only:
+    close: [E1P1]
+    far: [EP]
+  neither:
+    far: [EP, E1P1]

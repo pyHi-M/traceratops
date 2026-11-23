@@ -21,6 +21,7 @@ dependencies = [
     "pillow>=13.0.0", # Security: fixes reported Pillow decoder and loader vulnerabilities.
     "pandas",
     "astropy",
+    "PyYAML",
     "tqdm",
     "tifffile", # Required by the trace_assign_mask console command.
     "scipy",
