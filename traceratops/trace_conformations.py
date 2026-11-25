@@ -33,10 +33,14 @@ def validate_configuration(config):
     """Validate the version 1.0 schema and return the configuration."""
     if not isinstance(config, dict) or config.get("format_version") != "1.0":
         raise ValueError('format_version must be "1.0"')
-    if set(config) != {"format_version", "distance_unit", "cutoff", "pairs", "states"}:
+    required = {"format_version", "distance_unit", "cutoff", "pairs", "states"}
+    if required - config.keys() or config.keys() - (required | {"classification_mode"}):
         raise ValueError(
-            "Expected format_version, distance_unit, cutoff, pairs and states"
+            "Expected format_version, distance_unit, cutoff, pairs, states and optional classification_mode"
         )
+    mode = config.get("classification_mode", "exclusive")
+    if mode not in ("exclusive", "multiple"):
+        raise ValueError("classification_mode must be 'exclusive' or 'multiple'")
     if not isinstance(config["distance_unit"], str):
         raise ValueError("distance_unit must be a string")
     micrometer_scale_from_xyz_unit(config["distance_unit"])
@@ -70,6 +74,8 @@ def validate_configuration(config):
             )
 
     for name, state in states.items():
+        if "," in name:
+            raise ValueError(f"State name {name!r} cannot contain commas")
         if name in SPECIAL_STATES:
             raise ValueError(f"State name {name!r} is reserved")
         if not isinstance(state, dict) or set(state) - {"close", "far"}:
@@ -152,13 +158,16 @@ def evaluate_state(state, distances, cutoff):
     return result
 
 
-def classify_trace(states, distances, cutoff):
+def classify_trace(states, distances, cutoff, mode="exclusive"):
     """Return the assigned label and all matching state names."""
     evaluations = {
         state: evaluate_state(constraints, distances, cutoff)
         for state, constraints in states.items()
     }
-    matches = sorted(state for state, result in evaluations.items() if result is True)
+    matches = [state for state, result in evaluations.items() if result is True]
+    if mode == "multiple" and matches:
+        return ",".join(matches), matches
+    matches.sort()
     if len(matches) > 1:
         return "ambiguous", matches
     if matches:
@@ -181,19 +190,26 @@ def label_trace_table(trace_table, config):
         if np.ma.is_masked(trace_id):
             raise ValueError("Cannot classify a row with a missing Trace_ID")
         groups[trace_id].append(index)
-    labels = np.empty(len(data), dtype=f"U{max(map(len, (*states, *SPECIAL_STATES)))}")
+    mode = config.get("classification_mode", "exclusive")
+    labels = [""] * len(data)
     counts, barcode_counts, pair_counts = Counter(), Counter(), Counter()
     ambiguous = {}
+    multi_match_traces = 0
     for trace_id, indices in groups.items():
         distances, available = measure_distances(data[indices], pairs)
-        state, matches = classify_trace(states, distances, cutoff)
-        labels[indices] = state
-        counts[state] += 1
+        label, matches = classify_trace(states, distances, cutoff, mode)
+        for index in indices:
+            labels[index] = label
+        if mode == "multiple" and matches:
+            counts.update(matches)
+            multi_match_traces += len(matches) > 1
+        else:
+            counts[label] += 1
         barcode_counts.update(available)
         pair_counts.update(
             pair for pair, distance in distances.items() if distance is not None
         )
-        if state == "ambiguous":
+        if label == "ambiguous":
             key = (
                 trace_id.decode("utf-8")
                 if isinstance(trace_id, bytes)
@@ -211,12 +227,16 @@ def label_trace_table(trace_table, config):
     data.replace_column(
         "label",
         Column(
-            labels, name="label", description=previous.description, meta=previous.meta
+            np.asarray(labels, dtype=str),
+            name="label",
+            description=previous.description,
+            meta=previous.meta,
         ),
     )
     total = len(groups)
-    return {
+    summary = {
         "format_version": config["format_version"],
+        "classification_mode": mode,
         "total_traces": total,
         "assignments": {
             state: {
@@ -235,6 +255,9 @@ def label_trace_table(trace_table, config):
         "ambiguous_matches": ambiguous,
         "previous_label_column": backup,
     }
+    if mode == "multiple":
+        summary["multi_match_traces"] = multi_match_traces
+    return summary
 
 
 def write_classification_outputs(
@@ -264,5 +287,13 @@ def write_classification_outputs(
     data = trace_table.data
     save_table_to_ecsv(data, output)
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    for state, path in splits.items():
-        save_table_to_ecsv(data[data["label"] == state], path)
+    if splits and summary.get("classification_mode") == "multiple":
+        indices_by_state = defaultdict(list)
+        for index, label in enumerate(data["label"]):
+            for state in label.split(","):
+                indices_by_state[state].append(index)
+        for state, path in splits.items():
+            save_table_to_ecsv(data[indices_by_state[state]], path)
+    else:
+        for state, path in splits.items():
+            save_table_to_ecsv(data[data["label"] == state], path)

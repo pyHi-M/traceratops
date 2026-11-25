@@ -16,6 +16,8 @@ Example:
 import argparse
 import sys
 
+import numpy as np
+
 from traceratops.core.chromatin_trace_table import ChromatinTraceTable
 from traceratops.script_banner import print_script_banner
 
@@ -54,11 +56,24 @@ def get_files(args):
 
 
 # === SPLIT FUNCTION ===
+def has_label(value, label):
+    """Check whether a nonempty label matches a complete comma-separated token."""
+    if value is None or np.ma.is_masked(value) or not label:
+        return False
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", errors="surrogateescape")
+    return any(label == token.strip() for token in str(value).split(","))
+
+
 def split_trace_by_label(trace, label):
 
     data = trace.data
 
-    mask_keep = [label in str(lab) for lab in data["label"]]
+    mask_keep = np.fromiter(
+        (has_label(value, label) for value in data["label"]),
+        dtype=bool,
+        count=len(data),
+    )
 
     # === NEW OBJECTS ===
     trace_keep = ChromatinTraceTable()
@@ -67,7 +82,7 @@ def split_trace_by_label(trace, label):
 
     trace_not = ChromatinTraceTable()
     trace_not.initialize()
-    trace_not.data = data[[not m for m in mask_keep]]
+    trace_not.data = data[~mask_keep]
 
     # === copy metadata ===
     trace_keep.data.meta = trace.data.meta.copy()

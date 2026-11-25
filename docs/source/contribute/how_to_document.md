@@ -14,22 +14,22 @@
 
     ---
 
-    .. link-button:: documentation/doc_from_scratch
-            :type: ref
+    .. link-button:: documentation/doc_from_scratch.html
+            :type: url
             :text: Create a doc
             :classes: btn-block btn-info stretched-link text-white
 
     ---
 
-    .. link-button:: documentation/generate_doc
-            :type: ref
+    .. link-button:: documentation/generate_doc.html
+            :type: url
             :text: Doc from code
             :classes: btn-block btn-info stretched-link text-white
 
     ---
 
-    .. link-button:: documentation/rest_with_myst
-            :type: ref
+    .. link-button:: documentation/rest_with_myst.html
+            :type: url
             :text: ReST with MyST
             :classes: btn-block btn-info stretched-link text-white
 ```

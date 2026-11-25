@@ -8,7 +8,7 @@
    :prog: trace_sorter
 ```
 
-## Example
+## Sort traces
 
 ```
 trace_sorter --input original_traces.ecsv --sort_by number_of_spots
@@ -22,9 +22,12 @@ Given a chromatin trace table, this script:
 
 ## Classify spatial conformations
 
-Use `--config` with a {download}`version 1.0 YAML file <conformations.example.yaml>`
-to assign one conformation per trace. The example distinguishes four outcomes
-for two enhancer–promoter pairs. Replace the illustrative barcodes with the
+Use `--config` with a version 1.0 YAML file. The
+{download}`exclusive example <conformations.example.yaml>` distinguishes four
+mutually exclusive outcomes for two enhancer–promoter pairs.
+The {download}`multiple-mode example <conformations.multiple.example.yaml>`
+detects overlapping structural features, including both individual contacts
+and their joint configuration. Replace the illustrative barcodes with the
 ones used in your experiment. The same schema can describe CTCF-associated
 contact patterns and candidate multiloop arrangements by listing the relevant
 barcode pairs and constraining them within the same state.
@@ -35,9 +38,20 @@ trace_sorter --input traces.ecsv \
   --output classified_traces.ecsv --split_states
 ```
 
+To assign overlapping state labels, run:
+
+```bash
+trace_sorter --input traces.ecsv \
+  --config conformations.multiple.example.yaml \
+  --output classified_traces.ecsv --split_states
+```
+
 ### YAML version 1.0
 
 - `format_version` must be the string `"1.0"`.
+- `classification_mode` is optional. Use `exclusive` for mutually exclusive
+  conformation categories. This is the default for existing files. Use
+  `multiple` for overlapping structural features that can coexist in one trace.
 - `distance_unit` accepts micrometer and nanometer spellings supported by
   traceratops, including `um`, `micron`, and `nm`. The input table's
   `xyz_unit` comment supplies the coordinate unit. Tables without that
@@ -50,7 +64,8 @@ trace_sorter --input traces.ecsv \
   of pair names. Each state needs at least one constraint. All constraints in a
   matching state must hold in the same trace. Pair names omitted from a state
   impose no constraint on it. Use quoted strings for names that YAML would
-  otherwise interpret as numbers or booleans. The labels `incomplete`,
+  otherwise interpret as numbers or booleans. State names must be nonempty and
+  contain no commas. The labels `incomplete`,
   `unclassified`, and `ambiguous` are reserved.
 
 ### Missing measurements and overlapping states
@@ -62,11 +77,15 @@ excludes all detections of a duplicated barcode from distance measurements.
 The output retains those rows.
 
 A state is false if any of its measurable constraints fails. It is unknown if
-none fails and at least one is unknown. A trace receives its sole matching
-state when every constraint in that state passes. Multiple matches yield
-`ambiguous`, with all matching state names listed in the summary. With zero
-matches, a trace receives `incomplete` if any state is unknown, or
-`unclassified` if every state is false. YAML ordering has no effect.
+none fails and at least one is unknown. A state matches when all its constraints
+pass, even if another state is unknown. With zero matches, both modes assign
+`incomplete` if any state is unknown, or `unclassified` if every state is false.
+
+In `exclusive` mode, a trace with one match receives that state name. Multiple
+matches yield `ambiguous`, with all matching names listed in the summary.
+In `multiple` mode, every matching state name is written to `label`, joined by
+commas in YAML state order, for example `EP_close,E1P1_close,both_close`.
+The order of state definitions affects only the order of names in this string.
 
 ### Outputs and downstream compatibility
 
@@ -79,10 +98,14 @@ numeric suffix added when that column name already exists. Native output
 tables can be loaded directly by `ChromatinTraceTable.load` and downstream
 traceratops commands that read ECSV trace tables.
 
-With `--split_states`, the sorter also writes one native table for each
-observed label, including observed QC labels. Split filenames append
-`__<label>` to the combined output's basename, with percent encoding for
-characters such as slashes. Split tables retain every row of each selected trace.
+With `--split_states`, the sorter writes one native table per observed state
+or QC label. In multiple mode a trace appears in every split file for its
+matching states, and every original row appears once in the combined table.
+Split filenames append `__<state>` to the combined output's basename, with
+percent encoding for characters such as slashes. Each split retains every
+row of each selected trace, including its full combined label.
+Use [trace_split_labels](trace_split_labels.md) to select individual state names
+from comma-separated labels in a saved table.
 
 The JSON sidecar appends `.summary.json` to the full output filename. It
 records total traces, counts and fractions for configured and reserved labels,
@@ -90,3 +113,10 @@ usable detection counts per barcode, measurable distance counts per pair,
 the matching states for each ambiguous trace ID, and the column containing the
 previous labels. Fractions use all input traces as the denominator and are
 zero for an empty table.
+
+The summary includes `classification_mode`. In multiple mode,
+`assignments` counts traces matching each individual state and
+`multi_match_traces` counts traces matching at least two states. Individual
+state counts can overlap, so their sum can exceed the total trace count and
+the state fractions can sum to more than 100%. The `ambiguous` count is zero
+in multiple mode.

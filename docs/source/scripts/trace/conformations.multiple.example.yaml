@@ -1,0 +1,19 @@
+format_version: "1.0"
+classification_mode: multiple
+distance_unit: um
+cutoff: 0.25
+
+pairs:
+  EP: [5, 15]
+  E1P1: [6, 14]
+  additional_contact: [8, 12]
+
+states:
+  EP_close:
+    close: [EP]
+  E1P1_close:
+    close: [E1P1]
+  both_close:
+    close: [EP, E1P1]
+  additional_loop:
+    close: [additional_contact]

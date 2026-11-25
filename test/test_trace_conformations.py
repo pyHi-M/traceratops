@@ -229,3 +229,131 @@ def test_three_simultaneous_pairs_use_all_three_coordinates():
     summary = label_trace_table(table, validate_configuration(config))
     assert list(table.data["label"]) == ["joint"] * 6 + ["unclassified"] * 6
     assert summary["assignments"]["unclassified"] == {"count": 1, "fraction": 0.5}
+
+
+MULTIPLE_EXAMPLE = EXAMPLE.with_name("conformations.multiple.example.yaml")
+
+
+def test_explicit_exclusive_matches_default_with_overlapping_states():
+    config = load_configuration(MULTIPLE_EXAMPLE)
+    del config["classification_mode"]
+    default = make_table({"a": two_pairs(0.125, 0.125)})
+    explicit = make_table({"a": two_pairs(0.125, 0.125)})
+    default_summary = label_trace_table(default, validate_configuration(config))
+    config["classification_mode"] = "exclusive"
+    explicit_summary = label_trace_table(explicit, validate_configuration(config))
+    assert default_summary == explicit_summary
+    assert default_summary["classification_mode"] == "exclusive"
+    assert default_summary["ambiguous_matches"] == {
+        "a": ["E1P1_close", "EP_close", "both_close"]
+    }
+    assert (
+        list(default.data["label"]) == list(explicit.data["label"]) == ["ambiguous"] * 4
+    )
+
+
+@pytest.mark.parametrize("mode", ["other", None, True, ["multiple"]])
+def test_invalid_classification_mode(mode):
+    config = load_configuration(EXAMPLE)
+    config["classification_mode"] = mode
+    with pytest.raises(ValueError, match="classification_mode"):
+        validate_configuration(config)
+
+
+@pytest.mark.parametrize("mode", ["exclusive", "multiple"])
+def test_state_names_cannot_contain_commas(mode):
+    config = load_configuration(EXAMPLE)
+    config["classification_mode"] = mode
+    config["states"]["bad,name"] = config["states"]["neither"]
+    with pytest.raises(ValueError, match="cannot contain commas"):
+        validate_configuration(config)
+
+
+def test_multiple_mode_round_trip_and_splits(tmp_path, monkeypatch):
+    traces = {
+        "a": two_pairs(0.125, 0.125) + [(8, 0), (12, 0.125)],
+        "b": [(5, 0), (15, 0.125)],
+        "c": [(5, 0)],
+        "d": two_pairs(0.5, 0.5) + [(8, 0), (12, 0.5)],
+        "e": two_pairs(0.5, 0.125) + [(8, 0), (12, 0.125)],
+    }
+    table = make_table(traces)
+    table.data = table.data[np.argsort(table.data["Barcode #"], kind="stable")]
+    table.data["original_label"] = ["prior pass"] * len(table.data)
+    source = tmp_path / "input.ecsv"
+    combined = tmp_path / "classified.ecsv"
+    save_table_to_ecsv(table.data, source)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "trace_sorter",
+            "--input",
+            str(source),
+            "--config",
+            str(MULTIPLE_EXAMPLE),
+            "--output",
+            str(combined),
+            "--split_states",
+        ],
+    )
+    main()
+
+    original = ChromatinTraceTable().load(source)
+    loaded = ChromatinTraceTable().load(combined)
+    expected = {
+        "a": "EP_close,E1P1_close,both_close,additional_loop",
+        "b": "EP_close",
+        "c": "incomplete",
+        "d": "unclassified",
+        "e": "E1P1_close,additional_loop",
+    }
+    assert len(loaded) == len(original)
+    assert list(loaded["label"]) == [expected[trace] for trace in original["Trace_ID"]]
+    assert loaded.meta == original.meta
+    for name in original.colnames:
+        saved_name = "original_label_2" if name == "label" else name
+        np.testing.assert_array_equal(loaded[saved_name], original[name])
+    summary = json.loads(combined.with_suffix(".ecsv.summary.json").read_text())
+    assert summary["classification_mode"] == "multiple"
+    assert summary["total_traces"] == 5
+    assert summary["multi_match_traces"] == 2
+    assert summary["ambiguous_matches"] == {}
+    assert summary["measurable_pair_counts"] == {
+        "E1P1": 3,
+        "EP": 4,
+        "additional_contact": 3,
+    }
+    assert summary["assignments"]["ambiguous"] == {"count": 0, "fraction": 0.0}
+    memberships = {
+        "EP_close": {"a", "b"},
+        "E1P1_close": {"a", "e"},
+        "both_close": {"a"},
+        "additional_loop": {"a", "e"},
+        "incomplete": {"c"},
+        "unclassified": {"d"},
+    }
+    assert set(tmp_path.glob("classified__*.ecsv")) == {
+        tmp_path / f"classified__{state}.ecsv" for state in memberships
+    }
+    for state, trace_ids in memberships.items():
+        split = ChromatinTraceTable().load(tmp_path / f"classified__{state}.ecsv")
+        subset = loaded[np.isin(loaded["Trace_ID"], list(trace_ids))]
+        for name in loaded.colnames:
+            np.testing.assert_array_equal(split[name], subset[name])
+        count = len(trace_ids)
+        assert summary["assignments"][state] == {"count": count, "fraction": count / 5}
+
+
+def test_multiple_mode_preserves_yaml_order_and_uses_exact_membership():
+    states = {"not_EP_close": {"close": ["A"]}, "EP_close": {"far": ["A"]}}
+    assert classify_trace(states, {"A": 0.125}, 0.25, "multiple") == (
+        "not_EP_close",
+        ["not_EP_close"],
+    )
+    ordered = {
+        "Z_long_state_name": {"close": ["A"]},
+        "A_long_state_name": {"close": ["A"]},
+    }
+    assert classify_trace(ordered, {"A": 0.125}, 0.25, "multiple")[0] == (
+        "Z_long_state_name,A_long_state_name"
+    )
