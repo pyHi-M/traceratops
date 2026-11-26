@@ -112,3 +112,6 @@ between-experiment uncertainty or infer biological replicate identities.
    :ref: traceratops.plot_pwd_cdf.parse_arguments
    :prog: plot_pwd_cdf
 ```
+
+Use [trace_pair_distances](../trace/trace_pair_distances.md) with the same
+pair YAML to export the distances together with their trace identifiers.

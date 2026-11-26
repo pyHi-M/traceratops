@@ -120,3 +120,7 @@ The summary includes `classification_mode`. In multiple mode,
 state counts can overlap, so their sum can exceed the total trace count and
 the state fractions can sum to more than 100%. The `ambiguous` count is zero
 in multiple mode.
+
+Use [trace_pair_distances](trace_pair_distances.md) to export several
+measured distances from each classified trace while carrying its labels
+into a trace-level analysis table.
