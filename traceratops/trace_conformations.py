@@ -1,3 +1,6 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
 """Classify traces using simultaneous barcode-pair distance constraints."""
 
 import json

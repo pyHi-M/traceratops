@@ -1,3 +1,6 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
 """Calculate empirical CDFs of spatial distances between barcode pairs."""
 
 import argparse
