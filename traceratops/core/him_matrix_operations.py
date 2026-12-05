@@ -1115,9 +1115,13 @@ def calculate_contact_probability_matrix(
         for j in range(n_y):
             if i != j:
                 distance_distribution = pixel_size * i_sc_matrix_collated[i, j, :]
-                number_contacts = distance_distribution.squeeze().shape[0] - len(
+                # number_contacts = distance_distribution.squeeze().shape[0] - len(
+                #    np.nonzero(np.isnan(distance_distribution))[0]
+                # )
+                number_contacts = distance_distribution.size - len(
                     np.nonzero(np.isnan(distance_distribution))[0]
                 )
+
                 number_nans = len(np.nonzero(np.isnan(distance_distribution))[0])
                 if number_contacts < min_number_contacts:
                     print(
