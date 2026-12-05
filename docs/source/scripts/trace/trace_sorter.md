@@ -60,13 +60,42 @@ trace_sorter --input traces.ecsv \
   Distances are Euclidean in three dimensions. A close pair has a distance at or
   below the cutoff and a far pair has a distance above it.
 - `pairs` maps each pair name to two distinct integer barcodes.
-- `states` maps each label to one or both of `close` and `far`, each a list
-  of pair names. Each state needs at least one constraint. All constraints in a
-  matching state must hold in the same trace. Pair names omitted from a state
-  impose no constraint on it. Use quoted strings for names that YAML would
-  otherwise interpret as numbers or booleans. State names must be nonempty and
-  contain no commas. The labels `incomplete`,
-  `unclassified`, and `ambiguous` are reserved.
+- `states` maps each label to one or more conditions. All conditions must
+  hold in the same trace. State names must be nonempty and contain no commas.
+  The labels `incomplete`, `unclassified`, and `ambiguous` are reserved.
+
+| Operator | YAML value | Condition |
+| --- | --- | --- |
+| `close` | Flat list of pair names | Every listed pair is close |
+| `far` | Flat list of pair names | Every listed pair is far |
+| `close_any` | List of nonempty pair lists | At least one pair is close in each group |
+| `far_all` | List of nonempty pair lists | Every pair is far in each group |
+
+Each grouped operator requires at least one group. Use quoted strings for
+pair or state names that YAML would otherwise interpret as numbers or
+booleans.
+
+### Kit locus example
+
+Download the {download}`Kit configuration <conformations.kit.example.yaml>`
+to classify traces by a regulatory contact (`EP` or `E1P1`) and a putative
+CTCF–promoter contact (`C1P` or `C2P`) at a cutoff of 150 nm. The `both`
+state requires one close pair from each group:
+
+```yaml
+both:
+  close_any:
+    - [EP, E1P1]
+    - [C1P, C2P]
+```
+
+The `regulatory_only` and `CTCF_P_only` states combine one `close_any` group
+with one `far_all` group. The `neither` state requires all four distances
+to be measurable and far.
+
+```bash
+trace_sorter --input traces.ecsv --config conformations.kit.example.yaml --split_states
+```
 
 ### Missing measurements and overlapping states
 
@@ -76,8 +105,14 @@ intensities available, the classifier follows `remove_duplicates_loc` and
 excludes all detections of a duplicated barcode from distance measurements.
 The output retains those rows.
 
-A state is false if any of its measurable constraints fails. It is unknown if
-none fails and at least one is unknown. A state matches when all its constraints
+A `close_any` group is true as soon as one measured pair is close,
+false if all pairs are measured and far, and unknown otherwise. A
+`far_all` group is false as soon as one measured pair is close, true if
+all pairs are measured and far, and unknown otherwise. The existing
+`close` and `far` operators are conjunctions of their pair conditions.
+
+A state is false if any condition fails. It is unknown if none fails and
+at least one is unknown. A state matches when all its constraints
 pass, even if another state is unknown. With zero matches, both modes assign
 `incomplete` if any state is unknown, or `unclassified` if every state is false.
 

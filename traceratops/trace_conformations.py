@@ -19,6 +19,7 @@ from traceratops.core.chromatin_trace_table import (
 )
 
 SPECIAL_STATES = ("incomplete", "ambiguous", "unclassified")
+GROUPED_CONSTRAINTS = {"close_any", "far_all"}
 
 
 class ConfigurationLoader(yaml.SafeLoader):
@@ -81,15 +82,31 @@ def validate_configuration(config):
             raise ValueError(f"State name {name!r} cannot contain commas")
         if name in SPECIAL_STATES:
             raise ValueError(f"State name {name!r} is reserved")
-        if not isinstance(state, dict) or set(state) - {"close", "far"}:
-            raise ValueError(f"State {name!r} accepts only close and far constraints")
-        for references in state.values():
-            if not isinstance(references, list) or any(
-                not isinstance(pair, str) or pair not in pairs for pair in references
-            ):
-                raise ValueError(f"State {name!r} must list known pair names")
+        if not isinstance(state, dict) or set(state) - (
+            {"close", "far"} | GROUPED_CONSTRAINTS
+        ):
+            raise ValueError(
+                f"State {name!r} accepts only close, far, close_any and far_all constraints"
+            )
+        for relation, references in state.items():
+            grouped = relation in GROUPED_CONSTRAINTS
+            if grouped and (not isinstance(references, list) or not references):
+                raise ValueError(
+                    f"State {name!r} {relation} must be a nonempty list of pair groups"
+                )
+            for group in references if grouped else [references]:
+                if (
+                    not isinstance(group, list)
+                    or (grouped and not group)
+                    or any(
+                        not isinstance(pair, str) or pair not in pairs for pair in group
+                    )
+                ):
+                    raise ValueError(
+                        f"State {name!r} {relation} must list known pair names in each group"
+                    )
         close, far = state.get("close", []), state.get("far", [])
-        if not (close or far) or set(close).intersection(far):
+        if not any(state.values()) or set(close).intersection(far):
             raise ValueError(f"State {name!r} must have noncontradictory constraints")
     return config
 
@@ -148,16 +165,33 @@ def measure_distances(trace, pairs):
     return distances, coordinates.keys()
 
 
+def evaluate_group(relation, pairs, distances, cutoff):
+    """Evaluate one group with a decisive match for OR or failure for AND."""
+    any_close = relation == "close_any"
+    require_close = relation in ("close", "close_any")
+    unknown = False
+    for pair in pairs:
+        distance = distances[pair]
+        if distance is None:
+            unknown = True
+        else:
+            matches = (distance <= cutoff) == require_close
+            if matches == any_close:
+                return any_close
+    return None if unknown else not any_close
+
+
 def evaluate_state(state, distances, cutoff):
-    """Return True, False, or None for a state with unknown measurements."""
+    """Return True, False, or None for the conjunction of all conditions."""
     result = True
-    for relation, pairs in state.items():
-        for pair in pairs:
-            distance = distances[pair]
-            if distance is None:
-                result = None
-            elif (distance <= cutoff) != (relation == "close"):
+    for relation, references in state.items():
+        groups = references if relation in GROUPED_CONSTRAINTS else [references]
+        for group in groups:
+            condition = evaluate_group(relation, group, distances, cutoff)
+            if condition is False:
                 return False
+            if condition is None:
+                result = None
     return result
 
 

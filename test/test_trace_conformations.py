@@ -12,6 +12,7 @@ from traceratops.core.chromatin_trace_table import (
 )
 from traceratops.trace_conformations import (
     classify_trace,
+    evaluate_state,
     label_trace_table,
     load_configuration,
     validate_configuration,
@@ -357,3 +358,103 @@ def test_multiple_mode_preserves_yaml_order_and_uses_exact_membership():
     assert classify_trace(ordered, {"A": 0.125}, 0.25, "multiple")[0] == (
         "Z_long_state_name,A_long_state_name"
     )
+
+
+@pytest.mark.parametrize(
+    ("operator", "distances", "expected"),
+    [
+        ("close_any", (0.25, 0.5), True),
+        ("close_any", (0.125, 0.25), True),
+        ("close_any", (0.5, 0.5), False),
+        ("close_any", (None, 0.25), True),
+        ("close_any", (None, 0.5), None),
+        ("close_any", (None, None), None),
+        ("far_all", (0.5, 0.5), True),
+        ("far_all", (0.25, 0.5), False),
+        ("far_all", (None, 0.25), False),
+        ("far_all", (None, 0.5), None),
+        ("far_all", (None, None), None),
+    ],
+)
+def test_grouped_conditions(operator, distances, expected):
+    state = {operator: [["EP", "E1P1"]]}
+    assert evaluate_state(state, dict(zip(("EP", "E1P1"), distances)), 0.25) is expected
+
+
+def test_false_condition_overrides_unknown_and_legacy_conditions_still_apply():
+    distances = {"EP": None, "E1P1": 0.5, "C1P": 0.25}
+    state = {"close_any": [["EP", "E1P1"]], "far_all": [["EP", "C1P"]]}
+    assert evaluate_state(state, distances, 0.25) is False
+    state = {"close_any": [["EP", "C1P"]], "far": ["C1P"]}
+    assert classify_trace({"mixed": state}, distances, 0.25) == ("unclassified", [])
+
+
+def test_overlapping_grouped_states_respect_classification_mode():
+    states = {
+        "second": {"close_any": [["EP", "E1P1"]]},
+        "first": {"close": ["EP"], "far_all": [["C1P"]]},
+        "unknown": {"close_any": [["E1P1"]]},
+    }
+    distances = {"EP": 0.25, "E1P1": None, "C1P": 0.5}
+    assert classify_trace(states, distances, 0.25) == ("ambiguous", ["first", "second"])
+    assert classify_trace(states, distances, 0.25, "multiple") == (
+        "second,first",
+        ["second", "first"],
+    )
+
+
+@pytest.mark.parametrize("operator", ["close_any", "far_all"])
+@pytest.mark.parametrize(
+    "groups", [None, "EP", ["EP"], [], [[]], [["unknown_pair"]], [["EP", 4]]]
+)
+def test_invalid_grouped_constraints(operator, groups):
+    config = load_configuration(EXAMPLE)
+    config["states"] = {"invalid": {operator: groups}}
+    with pytest.raises(ValueError, match=operator):
+        validate_configuration(config)
+
+
+def test_kit_grouped_example_cli(tmp_path, monkeypatch):
+    example = EXAMPLE.with_name("conformations.kit.example.yaml")
+    traces = {
+        "a": two_pairs(300, 150) + [(8, 450), (12, 0)],
+        "b": two_pairs(150, 300) + [(8, 450), (12, 450)],
+        "c": two_pairs(300, 300) + [(8, 0), (12, 0)],
+        "d": two_pairs(300, 300) + [(8, 0), (12, 150)],
+        "e": [(5, 150), (15, 0), (8, 150)],
+        "f": [(5, 300), (15, 0), (8, 300), (12, 300)],
+    }
+    # C1P and C2P share the promoter coordinate (barcode 15).
+    table = make_table(traces, unit="nm")
+    source = tmp_path / "kit.ecsv"
+    save_table_to_ecsv(table.data, source)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "trace_sorter",
+            "--input",
+            str(source),
+            "--config",
+            str(example),
+            "--split_states",
+        ],
+    )
+    main()
+    combined = tmp_path / "kit_classified.ecsv"
+    data = ChromatinTraceTable().load(combined)
+    expected = {
+        "a": "both",
+        "b": "regulatory_only",
+        "c": "neither",
+        "d": "CTCF_P_only",
+        "e": "both",
+        "f": "incomplete",
+    }
+    assert list(data["label"]) == [expected[trace_id] for trace_id in data["Trace_ID"]]
+    summary = json.loads(combined.with_suffix(".ecsv.summary.json").read_text())
+    for name in set(expected.values()):
+        assert summary["assignments"][name]["count"] == list(expected.values()).count(
+            name
+        )
+        split = ChromatinTraceTable().load(tmp_path / f"kit_classified__{name}.ecsv")
+        assert list(split["Trace_ID"]) == list(data["Trace_ID"][data["label"] == name])
