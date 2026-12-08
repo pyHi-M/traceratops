@@ -1,5 +1,4 @@
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -289,11 +288,10 @@ def test_subset_cli_and_direct_help(tmp_path, monkeypatch, traces):
     main()
     table = Table.read(output, format="ascii.ecsv")
     assert table.colnames[1:7] == ["5-6", "5-14", "5-15", "6-14", "6-15", "14-15"]
-    monkeypatch.setenv("PATH", str(Path(sys.executable).parent), prepend=os.pathsep)
     script = ROOT / "traceratops/trace_pair_distances.py"
     for command in (
         [sys.executable, "-m", "traceratops.trace_pair_distances"],
-        [str(script)],
+        [sys.executable, str(script)],
     ):
         result = subprocess.run(
             [*command, "--help"], check=True, capture_output=True, text=True
