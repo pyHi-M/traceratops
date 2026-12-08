@@ -155,7 +155,7 @@ def create_dict_args(args):
     if args.normalize:
         run_parameters["normalize"] = args.normalize
     else:
-        run_parameters["normalize"] = "none"
+        run_parameters["normalize"] = "maximum"
     if args.dist_calc_mode:
         run_parameters["dist_calc_mode"] = args.dist_calc_mode
     else:
@@ -277,6 +277,7 @@ def main():
             normalize=run_parameters["normalize"],
             ratio=run_parameters["ratio"],
             c_scale=run_parameters["cMax"],
+            c_min=run_parameters["cMin"],
             axisLabel=run_parameters["axisLabel"],
             fontsize=run_parameters["fontsize"],
             axis_ticks=run_parameters["axisTicks"],

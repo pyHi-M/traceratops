@@ -304,6 +304,7 @@ def plot_matrix_difference(
     normalize="none",
     ratio=True,
     c_scale=0.6,
+    c_min=0.0,
     axisLabel=True,
     fontsize=22,
     axis_ticks=False,
@@ -314,10 +315,8 @@ def plot_matrix_difference(
     cmap="RdBu",
 ):
 
-    if "none" in normalize:  # sets default operation
-        mode = "maximum"
-    else:
-        mode = normalize
+    print(f"\n>> Plotting difference matrices, mode: {normalize}")
+    mode = normalize
 
     _m1, _m2 = m1.copy(), m2.copy()
 
@@ -333,7 +332,7 @@ def plot_matrix_difference(
         cm_title = "difference"
         print("$ calculating difference")
 
-    print("$ Clim used: {}\n".format(c_scale))
+    print("$ Clim used: {}".format(c_scale))
 
     fig_path = outputFileName + "_difference" + plottingFileExtension
 
@@ -344,12 +343,12 @@ def plot_matrix_difference(
         fontsize=fontsize,
         barcode_names=uniqueBarcodes,
         cm_title=cm_title,
-        c_min=-c_scale,
+        c_min=c_min,
         clim=c_scale,
         fig_path=fig_path,
     )
 
-    print(f"$ Output figure: {fig_path}")
+    print(f"$ Output figure: {fig_path}\n")
 
 
 def plot_mixed_matrix(

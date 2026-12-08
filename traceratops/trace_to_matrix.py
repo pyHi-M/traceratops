@@ -82,9 +82,9 @@ def create_dict_args(args):
 
     p["colormaps"] = {
         "Nmatrix": "Blues",
-        "PWD_KDE": "terrain",
-        "PWD_median": "terrain",
-        "contact": "coolwarm",
+        "PWD_KDE": "Spectral",
+        "PWD_median": "Spectral",
+        "contact": "RdBu_r",
     }
 
     return p
