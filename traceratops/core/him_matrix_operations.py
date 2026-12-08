@@ -281,6 +281,8 @@ def plot_matrix(
     cells_to_plot=None,
     filename_ending="_HiMmatrix.png",
     font_size=22,
+    *,
+    figure_path=None,
 ):
     if cells_to_plot is None:
         cells_to_plot = []
@@ -350,7 +352,9 @@ def plot_matrix(
         cbar.set_label(cmtitle, fontsize=float(font_size) * 1.0)
         plt.tight_layout()
 
-        if len(output_filename.split(".")) > 1:
+        if figure_path is not None:
+            out_fn = str(figure_path)
+        elif len(output_filename.split(".")) > 1:
             if output_filename.split(".")[1] == "png":
                 out_fn = output_filename.split(".")[0] + filename_ending
             elif len(output_filename.split(".")[1]) == 3:

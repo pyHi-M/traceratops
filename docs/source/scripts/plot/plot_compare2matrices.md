@@ -26,14 +26,21 @@ Supply barcode files in one of three ways.
   must match both matrices.
 
 The console reports the source and path of each barcode file, the input
-and final shapes, the excluded IDs, and the final barcode order. The
-comparison requires at least two common barcodes.
+shapes and counts, IDs unique to each dataset, and the common IDs before
+shuffling. It lists IDs removed by `--shuffle` separately and prints the
+final barcode order and shapes. The comparison requires at least two
+common barcodes.
 
 `--shuffle` takes zero-based positions in the matched axis and applies the
 same selection and order to both datasets. A pair passed to `--normalize`
 uses zero-based positions in the original input 1 axis. The script tracks
 the corresponding IDs through matching and shuffling and reports an error
-if either ID is excluded. Maximum normalization uses the matched data.
+if either ID is excluded. Maximum normalization is the default and uses
+the final ensemble maps after barcode selection. The same factor scales
+input 2 in the difference, ratio, mixed, and rank-sum comparisons. The
+comparison stops if normalization produces a zero, negative, or non-finite
+factor. A reference pair needs a nonzero, finite measurement in each
+ensemble map. Use `--normalize none` for an unscaled comparison.
 
 In proximity mode, `--matrix_norm_mode n_cells` (the default) divides
 counts by the total number of traces in each input. `nonNANs` divides by
@@ -41,6 +48,22 @@ the number of traces with a distance for that pair and yields NaN when
 there are no observations. Rank-sum comparisons with an empty sample
 yield NaN. Ratios use the base-2 logarithm of input 1 divided by the
 normalized input 2.
+
+## Color limits
+
+The individual ensemble maps use the finite values in each map for
+automatic scaling, including frequencies in proximity mode. For the mixed
+map, the automatic range uses the displayed values after normalization.
+Difference and log2-ratio maps use symmetric limits around zero by
+default, based on the largest finite absolute value in the displayed
+matrix. The fallback is −1 to 1 for signed maps and 0 to 1 for ensemble
+and mixed maps when there is no usable range.
+
+Use `--c_min` and `--c_max` to set either endpoint for ensemble, mixed,
+difference, and ratio maps. An unspecified endpoint is computed
+automatically. `--scalingParameter` divides the automatic maximum on the
+individual ensemble maps. The Wilcoxon color scale uses −3 to 0 in log10
+p-value units.
 
 ## Examples
 
@@ -74,8 +97,11 @@ plot_compare2matrices \
 The mixed and Wilcoxon NumPy files use the exact axis order in
 `Fig_[input1]_uniqueBarcodes.ecsv`. The axis file follows the
 `trace_to_matrix` convention of one integer per line. Each run overwrites
-files of the same name that it generates. Use separate output folders to
-keep results from different comparisons or analysis modes.
+files of the same name that it generates, and creates nested output
+directories as needed. If the output axis points to an input barcode
+file, the script reuses it when the orders match and otherwise reports an
+error. If the folder already contains a Wilcoxon matrix, a proximity run
+can reuse that folder only when it uses the same recorded barcode axis.
 
 | File in the output directory | Contents |
 | --- | --- |

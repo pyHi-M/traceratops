@@ -12,11 +12,13 @@ import numpy as np
 
 from traceratops.core.him_matrix_operations import (
     calculate_contact_probability_matrix,
+    calculate_ensemble_pwd_matrix,
     match_pwd_barcodes,
     plot_matrix,
 )
 from traceratops.core.io_manager import load_barcode_axis
 from traceratops.core.plotting_functions import (
+    matrix_color_limits,
     normalize_matrix,
     plot_matrix_difference,
     plot_mixed_matrix,
@@ -78,7 +80,7 @@ def parse_arguments():
     parser.add_argument(
         "--normalize",
         help="Normalization of matrix 2: maximum (default), none, a numeric "
-        "factor, or a pair of zero-based positions in the original matrix 1 "
+        "factor greater than zero, or a pair of zero-based positions in the original matrix 1 "
         "barcode axis (e.g. 1,2). Both barcodes must remain in the comparison.",
     )
     parser.add_argument("--pixelSize", help="pixelSize in microns")
@@ -99,7 +101,7 @@ def parse_arguments():
     )
     parser.add_argument(
         "--scalingParameter",
-        help="Scaling parameter. Default: 1",
+        help="Divisor for automatic ensemble color maxima. Default: 1",
     )
     parser.add_argument(
         "--shuffle",
@@ -108,7 +110,7 @@ def parse_arguments():
     )
 
     parser.add_argument(
-        "--c_min", "--cMin", dest="cMin", help="Colormap min cscale. Default: 0"
+        "--c_min", "--cMin", dest="cMin", help="Colormap min scale. Default: automatic"
     )
     parser.add_argument(
         "--cmap", "--c_map", dest="cmap", help="Colormap. Default: coolwarm"
@@ -186,22 +188,27 @@ def create_dict_args(args):
         run_parameters["matrix_norm_mode"] = args.matrix_norm_mode
     else:
         run_parameters["matrix_norm_mode"] = "n_cells"
-    if args.cMax:
-        run_parameters["cMax"] = float(args.cMax)
-    else:
-        run_parameters["cMax"] = 0.0
+    c_min = float(args.cMin) if args.cMin is not None else None
+    c_max = float(args.cMax) if args.cMax is not None else None
+    if any(limit is not None and not np.isfinite(limit) for limit in (c_min, c_max)):
+        raise ValueError("--c_min and --c_max must be finite.")
+    if c_min is not None and c_max is not None and c_min >= c_max:
+        raise ValueError("--c_min must be smaller than --c_max.")
+    run_parameters["cMin"] = c_min
+    run_parameters["cMax"] = c_max
     if args.scalingParameter:
         run_parameters["scalingParameter"] = float(args.scalingParameter)
     else:
         run_parameters["scalingParameter"] = 1
+    if (
+        not np.isfinite(run_parameters["scalingParameter"])
+        or run_parameters["scalingParameter"] <= 0
+    ):
+        raise ValueError("--scalingParameter must be positive and finite.")
     if args.shuffle:
         run_parameters["shuffle"] = args.shuffle
     else:
         run_parameters["shuffle"] = 0
-    if args.cMin:
-        run_parameters["cMin"] = float(args.cMin)
-    else:
-        run_parameters["cMin"] = 0.0
     print("Input parameters:{}".format(run_parameters))
     return run_parameters
 
@@ -259,61 +266,86 @@ def comparison_axes(matrix1, barcodes1, matrix2, barcodes2, shuffle, normalize):
 
 def report_barcode_matching(datasets, common, matched_matrices):
     print("------- Barcode matching -------")
-    common_set = set(common)
-    for dataset, (shape, barcodes, path, source) in enumerate(datasets, start=1):
-        excluded = [barcode for barcode in barcodes if barcode not in common_set]
+    for dataset, ((shape, barcodes, path, source), other) in enumerate(
+        zip(datasets, reversed(datasets)), start=1
+    ):
+        other_barcodes = set(other[1])
+        exclusive = [barcode for barcode in barcodes if barcode not in other_barcodes]
         print(f"Dataset {dataset} barcode file: {path} ({source})")
-        print(f"  Matrix shape: {shape}")
-        print(f"  Number of barcodes: {len(barcodes)}")
-        print(f"  Barcodes excluded from dataset {dataset}: {excluded}")
+        print(f"  Matrix shape: {shape} | Barcodes: {len(barcodes)}")
+        print(f"  Barcodes only in dataset {dataset}: {exclusive}")
 
-    print(f"Common barcodes used: {len(common)}")
-    print(f"Common barcode order: {common}")
+    barcodes2 = set(datasets[1][1])
+    matched = [barcode for barcode in datasets[0][1] if barcode in barcodes2]
+    final = set(common)
+    print(f"Common barcodes before shuffling ({len(matched)}): {matched}")
+    print(
+        f"Barcodes removed by --shuffle: {[barcode for barcode in matched if barcode not in final]}"
+    )
+    print(f"Final barcode order: {common}")
     for dataset, matrix in enumerate(matched_matrices, start=1):
         print(f"Final matrix {dataset} shape: {matrix.shape}")
     print("--------------------------------")
 
 
-def gets_ensemble_matrix(run_parameters, sc_matrix, barcodes, output_prefix):
+def calculate_ensemble_matrix(run_parameters, sc_matrix):
     mode = run_parameters["dist_calc_mode"]
     pixel_size = run_parameters["pixelSize"]
-    n_cells = sc_matrix.shape[2]
-    c_scale = run_parameters["cMax"]
-    if c_scale == 0:
-        maximum = np.fmax.reduce(np.fmax.reduce(sc_matrix, axis=2), axis=None)
-        c_scale = (
-            1.0 if np.isnan(maximum) else maximum / run_parameters["scalingParameter"]
-        )
-
     if mode == "proximity":
-        sc_matrix = calculate_contact_probability_matrix(
+        return calculate_contact_probability_matrix(
             sc_matrix,
             pixel_size,
             threshold=run_parameters["proximity_threshold"],
             remove_nan=run_parameters["matrix_norm_mode"] == "nonNANs",
         )
-        pixel_size = 1
-
-    filename_ending = (
-        f"_{mode}_{run_parameters['matrix_norm_mode']}_{run_parameters['cMax']}"
-        + run_parameters["plottingFileExtension"]
+    matrix, _ = calculate_ensemble_pwd_matrix(
+        sc_matrix, pixel_size, range(sc_matrix.shape[2]), mode=mode
     )
-    return plot_matrix(
-        sc_matrix,
+    return matrix
+
+
+def plot_ensemble_matrix(run_parameters, matrix, barcodes, n_cells, figure_path):
+    c_min, c_max = matrix_color_limits(
+        matrix,
+        run_parameters["cMin"],
+        run_parameters["cMax"],
+        scaling=run_parameters["scalingParameter"],
+    )
+    mode = run_parameters["dist_calc_mode"]
+    plot_matrix(
+        matrix,
         barcodes,
-        pixel_size,
-        1,
-        output_prefix,
-        "log",
+        1,  # The ensemble matrix is already in its final units.
         figtitle="Map: " + mode,
         mode=mode,
-        clim=c_scale,
-        c_min=run_parameters["cMin"],
+        clim=c_max,
+        c_min=c_min,
         n_cells=n_cells,
         c_m=run_parameters["cmap"],
         cmtitle=run_parameters["cmtitle"],
-        filename_ending=filename_ending,
         font_size=run_parameters["fontsize"],
+        figure_path=figure_path,
+    )
+
+
+def normalized_comparison(m1, m2, mode, barcodes):
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        first, second, factor = normalize_matrix(m1, m2, mode)
+    if not np.isfinite(factor) or factor <= 0:
+        reference = mode
+        if "," in mode:
+            i, j = map(int, mode.split(","))
+            reference = f"barcodes {barcodes[i]} and {barcodes[j]} (values {m1[i, j]} and {m2[i, j]})"
+        raise ValueError(
+            f"Invalid normalization factor {factor} from {reference}. "
+            "Normalization requires a positive, finite factor."
+        )
+    return first, second, factor
+
+
+def same_file(path, existing):
+    return path.resolve() == existing.resolve() or (
+        path.exists() and path.samefile(existing)
     )
 
 
@@ -373,34 +405,76 @@ def main():
     if output_prefix2 == output_prefix1:
         output_prefix2 += "_dataset2"
 
-    input_paths = {path.resolve() for path in (input1, input2, path1, path2)}
-    data_suffixes = ["_mixed_matrix.npy"]
-    if run_parameters["dist_calc_mode"] != "proximity":
-        data_suffixes.append("_Wilcoxon.npy")
-    for suffix in data_suffixes:
-        data_path = Path(output_prefix1 + suffix)
-        if data_path.resolve() in input_paths:
-            parser.error(
-                f"Output would overwrite input {data_path}. Use another output folder."
+    mode = run_parameters["dist_calc_mode"]
+    extension = run_parameters["plottingFileExtension"]
+    max_label = 0.0 if run_parameters["cMax"] is None else run_parameters["cMax"]
+    ensemble_suffix = (
+        f"_{mode}_{run_parameters['matrix_norm_mode']}_{max_label}{extension}"
+    )
+    ensemble1 = Path(output_prefix1 + ensemble_suffix)
+    ensemble2 = Path(output_prefix2 + ensemble_suffix)
+    output_paths = [
+        ensemble1,
+        ensemble2,
+        Path(output_prefix1 + "_difference" + extension),
+        Path(output_prefix1 + "_mixed_matrix" + extension),
+        Path(output_prefix1 + "_mixed_matrix.npy"),
+    ]
+    wilcoxon_data = Path(output_prefix1 + "_Wilcoxon.npy")
+    if mode != "proximity":
+        output_paths.extend(
+            [
+                Path(output_prefix1 + "_Wilcoxon" + extension),
+                wilcoxon_data,
+            ]
+        )
+    barcode_output = Path(output_prefix1 + "_uniqueBarcodes.ecsv")
+    reuse_barcode_file = False
+    try:
+        for path in output_paths:
+            if any(
+                same_file(path, source) for source in (input1, input2, path1, path2)
+            ):
+                raise ValueError(
+                    f"Output would overwrite input {path}. Use another output folder."
+                )
+        for path, input_barcodes in (
+            (input1, None),
+            (input2, None),
+            (path1, barcodes1),
+            (path2, barcodes2),
+        ):
+            if same_file(barcode_output, path):
+                if barcodes != input_barcodes:
+                    raise ValueError(
+                        f"Barcode output would overwrite input {path}. Use another output folder."
+                    )
+                reuse_barcode_file = True
+
+        if (
+            mode == "proximity"
+            and wilcoxon_data.is_file()
+            and (
+                not barcode_output.is_file()
+                or load_barcode_axis(barcode_output) != barcodes
+            )
+        ):
+            raise ValueError(
+                f"Existing Wilcoxon data {wilcoxon_data} would lose its barcode axis. "
+                "Use another output folder for this proximity comparison."
             )
 
-    barcode_output = Path(output_prefix1 + "_uniqueBarcodes.ecsv")
-    for path, original_barcodes in ((path1, barcodes1), (path2, barcodes2)):
-        if barcode_output.resolve() == path.resolve():
-            if barcodes != original_barcodes:
-                parser.error(
-                    f"Barcode output would overwrite input {path}. Use another output folder."
-                )
-            break
-    else:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        np.savetxt(
-            barcode_output, np.asarray(barcodes, dtype=object), delimiter=" ", fmt="%d"
+        m1 = calculate_ensemble_matrix(run_parameters, m1_sc)
+        m2 = calculate_ensemble_matrix(run_parameters, m2_sc)
+        normalized1, normalized2, factor = normalized_comparison(
+            m1, m2, normalize, barcodes
         )
-    print(f"Comparison barcode axis: {barcode_output}")
+        output_dir.mkdir(parents=True, exist_ok=True)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 
-    m1 = gets_ensemble_matrix(run_parameters, m1_sc, barcodes, output_prefix1)
-    m2 = gets_ensemble_matrix(run_parameters, m2_sc, barcodes, output_prefix2)
+    plot_ensemble_matrix(run_parameters, m1, barcodes, n_cells1, ensemble1)
+    plot_ensemble_matrix(run_parameters, m2, barcodes, n_cells2, ensemble2)
 
     comparison_options = dict(
         axisLabel=run_parameters["axisLabel"],
@@ -412,10 +486,10 @@ def main():
         n_cells=n_cells1 + n_cells2,
     )
     plot_matrix_difference(
-        m1,
-        m2,
+        normalized1,
+        normalized2,
         barcodes,
-        normalize=normalize,
+        normalize=None,
         ratio=run_parameters["ratio"],
         c_scale=run_parameters["cMax"],
         c_min=run_parameters["cMin"],
@@ -423,25 +497,31 @@ def main():
         **comparison_options,
     )
     plot_mixed_matrix(
-        m1,
-        m2,
+        normalized1,
+        normalized2,
         barcodes,
-        normalize=normalize,
+        normalize=None,
         cAxis=run_parameters["cMax"],
+        c_min=run_parameters["cMin"],
         cmap=run_parameters["cmap"],
         **comparison_options,
     )
 
-    if run_parameters["dist_calc_mode"] != "proximity":
-        _, _, m2_norm = normalize_matrix(m1, m2, normalize)
+    if mode != "proximity":
         plot_Wilcoxon_matrix(
             m1_sc,
             m2_sc,
             barcodes,
-            normalize=m2_norm,
+            normalize=factor,
             cmap="Reds_r",
             **comparison_options,
         )
+
+    if not reuse_barcode_file:
+        np.savetxt(
+            barcode_output, np.asarray(barcodes, dtype=object), delimiter=" ", fmt="%d"
+        )
+    print(f"Comparison barcode axis: {barcode_output}")
 
 
 if __name__ == "__main__":
