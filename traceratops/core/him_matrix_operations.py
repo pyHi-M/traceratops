@@ -373,6 +373,69 @@ def plot_matrix(
     return mean_sc_matrix
 
 
+def select_pwd_barcodes(matrix, indices):
+    """Apply the same selection to both barcode axes, keeping every trace."""
+    if list(indices) == list(range(matrix.shape[0])):
+        return matrix
+    indices = np.asarray(indices, dtype=np.intp)
+    return matrix[indices[:, None], indices[None, :], :]
+
+
+def match_pwd_barcodes(matrix1, barcodes1, matrix2, barcodes2, order=None):
+    """Align two single-cell PWD matrices in the first dataset's barcode order.
+
+    An optional sequence of positions selects and reorders the matched axis.
+    """
+    for dataset, (matrix, barcodes) in enumerate(
+        ((matrix1, barcodes1), (matrix2, barcodes2)), start=1
+    ):
+        if matrix.ndim != 3 or matrix.shape[0] != matrix.shape[1]:
+            raise ValueError(
+                f"Dataset {dataset}: expected a 3D PWD matrix with square barcode "
+                f"axes (barcodes, barcodes, traces), got shape {matrix.shape}."
+            )
+        if len(barcodes) != matrix.shape[0]:
+            raise ValueError(
+                f"Dataset {dataset}: barcode list length {len(barcodes)} does not "
+                f"match the matrix barcode dimension {matrix.shape[0]}."
+            )
+        if any(
+            isinstance(barcode, bool) or not isinstance(barcode, (int, np.integer))
+            for barcode in barcodes
+        ):
+            raise ValueError(f"Dataset {dataset}: barcode identities must be integers.")
+        if len(set(barcodes)) != len(barcodes):
+            raise ValueError(f"Dataset {dataset}: duplicate barcode identities.")
+
+    positions1 = {barcode: index for index, barcode in enumerate(barcodes1)}
+    positions2 = {barcode: index for index, barcode in enumerate(barcodes2)}
+    common = [barcode for barcode in positions1 if barcode in positions2]
+    if len(common) < 2:
+        raise ValueError(
+            f"Found {len(common)} common barcodes. At least two are required "
+            "for a pairwise comparison."
+        )
+    if order is not None:
+        if (
+            len(order) < 2
+            or len(set(order)) != len(order)
+            or any(not 0 <= index < len(common) for index in order)
+        ):
+            raise ValueError(
+                "A barcode shuffle requires at least two distinct zero-based positions "
+                f"in the matched barcode axis (0 to {len(common) - 1})."
+            )
+        common = [common[index] for index in order]
+
+    indices1 = [positions1[barcode] for barcode in common]
+    indices2 = [positions2[barcode] for barcode in common]
+    return (
+        select_pwd_barcodes(matrix1, indices1),
+        select_pwd_barcodes(matrix2, indices2),
+        common,
+    )
+
+
 def shuffle_matrix(matrix, index):
     new_size = len(index)
     new_matrix = np.zeros((new_size, new_size, len(matrix[0][0])))

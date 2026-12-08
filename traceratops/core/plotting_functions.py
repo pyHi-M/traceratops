@@ -150,8 +150,7 @@ def Wilcoxon_matrix(
                 x, y = m1[i, j, :], m2[i, j, :]
                 x = x[~np.isnan(x)]
                 y = y[~np.isnan(y)]
-                a, p = ranksums(x, y)  # , nan_policy='omit')
-                result[i, j] = p
+                result[i, j] = ranksums(x, y).pvalue if x.size and y.size else np.nan
     return result
 
 
