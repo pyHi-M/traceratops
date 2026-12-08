@@ -19,6 +19,7 @@ from traceratops.core.chromatin_trace_table import (
     micrometer_scale_from_xyz_unit,
     save_table_to_ecsv,
 )
+from traceratops.core.io_manager import load_barcode_axis
 from traceratops.plot_him_matrix import load_matrix
 from traceratops.script_banner import print_script_banner
 from traceratops.trace_conformations import (
@@ -122,25 +123,6 @@ def load_pairs(path):
                 f"Pair {name!r} must contain two distinct integer barcodes"
             )
     return pairs
-
-
-def load_barcode_axis(path):
-    """Read traceratops' headerless integer barcode list, also accepting commas."""
-    with path.open(encoding="utf-8") as stream:
-        tokens = (
-            " ".join(line.partition("#")[0] for line in stream)
-            .replace(",", " ")
-            .split()
-        )
-    try:
-        barcodes = [int(token) for token in tokens]
-    except ValueError as error:
-        raise ValueError(
-            "Barcode axis file must contain integer IDs without a header"
-        ) from error
-    if not barcodes or len(set(barcodes)) != len(barcodes):
-        raise ValueError("Barcode axis requires at least one ID and no duplicate IDs")
-    return barcodes
 
 
 def extract_matrix_distances(matrix, barcodes, pairs):
