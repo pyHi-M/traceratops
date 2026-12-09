@@ -150,8 +150,7 @@ def Wilcoxon_matrix(
                 x, y = m1[i, j, :], m2[i, j, :]
                 x = x[~np.isnan(x)]
                 y = y[~np.isnan(y)]
-                a, p = ranksums(x, y)  # , nan_policy='omit')
-                result[i, j] = p
+                result[i, j] = ranksums(x, y).pvalue if x.size and y.size else np.nan
     return result
 
 
@@ -211,7 +210,7 @@ def normalize_matrix(m1, m2, mode="none"):
 
     if "maximum" in mode:  # normalizes by maximum
         m1_norm = 1.0  # np.nanmax(m1)
-        m2_norm = np.nanmax(m2) / np.nanmax(m1)
+        m2_norm = np.fmax.reduce(m2, axis=None) / np.fmax.reduce(m1, axis=None)
     elif len(mode.split(",")) > 1:  # normalizes by bin
         N = mode.split(",")
         m1_norm = 1
@@ -297,6 +296,27 @@ def plot_2d_matrix_simple(
     return pos
 
 
+def matrix_color_limits(matrix, c_min, c_max, *, symmetric=False, scaling=1):
+    """Resolve missing limits from the finite data displayed in a heatmap."""
+    finite = matrix[np.isfinite(matrix)]
+    if symmetric:
+        extent = float(np.abs(finite).max(initial=0)) or 1.0
+        auto_min, auto_max = -extent, extent
+    else:
+        auto_min = float(finite.min(initial=0))
+        auto_max = float(finite.max(initial=0)) / scaling
+
+    lower = auto_min if c_min is None else c_min
+    upper = auto_max if c_max is None else c_max
+    if lower >= upper:
+        # Keep a supplied endpoint when the automatic endpoint would cross it.
+        if c_max is None:
+            upper = lower + max(1.0, abs(lower) * 0.1)
+        elif c_min is None:
+            lower = upper - max(1.0, abs(upper) * 0.1)
+    return lower, upper
+
+
 def plot_matrix_difference(
     m1,
     m2,
@@ -304,6 +324,7 @@ def plot_matrix_difference(
     normalize="none",
     ratio=True,
     c_scale=0.6,
+    c_min=0.0,
     axisLabel=True,
     fontsize=22,
     axis_ticks=False,
@@ -314,26 +335,17 @@ def plot_matrix_difference(
     cmap="RdBu",
 ):
 
-    if "none" in normalize:  # sets default operation
-        mode = "maximum"
-    else:
-        mode = normalize
+    if normalize is not None:
+        print(f"\n>> Plotting difference matrices, mode: {normalize}")
+        m1, m2, _ = normalize_matrix(m1, m2, normalize)
 
-    _m1, _m2 = m1.copy(), m2.copy()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        matrix = np.log2(m1 / m2) if ratio else m1 - m2
+    cm_title = "log(ratio)" if ratio else "difference"
+    if c_min is None or c_scale is None:
+        c_min, c_scale = matrix_color_limits(matrix, c_min, c_scale, symmetric=True)
 
-    _m1, _m2, _ = normalize_matrix(_m1, _m2, mode)
-
-    print(f"$ max_m1 = {np.nanmax(_m1)} \t max_m2 = {np.nanmax(_m2)}")
-    if ratio:
-        matrix = np.log2(_m1 / _m2)
-        cm_title = "log(ratio)"
-        print("$ calculating ratio")
-    else:
-        matrix = _m1 - _m2
-        cm_title = "difference"
-        print("$ calculating difference")
-
-    print("$ Clim used: {}\n".format(c_scale))
+    print(f"$ Color limits: {c_min}, {c_scale}")
 
     fig_path = outputFileName + "_difference" + plottingFileExtension
 
@@ -344,12 +356,12 @@ def plot_matrix_difference(
         fontsize=fontsize,
         barcode_names=uniqueBarcodes,
         cm_title=cm_title,
-        c_min=-c_scale,
+        c_min=c_min,
         clim=c_scale,
         fig_path=fig_path,
     )
 
-    print(f"$ Output figure: {fig_path}")
+    print(f"$ Output figure: {fig_path}\n")
 
 
 def plot_mixed_matrix(
@@ -366,26 +378,24 @@ def plot_mixed_matrix(
     plottingFileExtension=".png",
     n_cells=0,
     cmap="RdBu",
+    *,
+    c_min=0,
 ):
 
-    _m1, _m2 = m1.copy(), m2.copy()
-
-    if "none" in normalize:  # sets default operation
-        mode = "none"
+    if normalize is None:
+        matrix2 = m1.copy()
     else:
-        mode = normalize
-
-    _m1, _m2, _ = normalize_matrix(_m1, _m2, mode)
-    print(f"$ max_m1 = {np.nanmax(_m1)} \t max_m2 = {np.nanmax(_m2)}")
-
-    matrix2 = _m1
+        mode = "none" if "none" in normalize else normalize
+        matrix2, m2, _ = normalize_matrix(m1, m2, mode)
 
     for i in range(matrix2.shape[0]):
         for j in range(0, i):
-            matrix2[i, j] = _m2[i, j]
+            matrix2[i, j] = m2[i, j]
 
     fig_path = outputFileName + "_mixed_matrix" + plottingFileExtension
     data_path = outputFileName + "_mixed_matrix.npy"
+    if c_min is None or cAxis is None:
+        c_min, cAxis = matrix_color_limits(matrix2, c_min, cAxis)
 
     plot_single_matrix(
         matrix=matrix2,
@@ -394,7 +404,7 @@ def plot_mixed_matrix(
         fontsize=fontsize,
         barcode_names=uniqueBarcodes,
         cm_title="mixed matrix",
-        c_min=0,
+        c_min=c_min,
         clim=cAxis,
         fig_path=fig_path,
     )

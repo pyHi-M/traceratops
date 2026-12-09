@@ -5,6 +5,7 @@ Input/Output data manager module
 
 import json
 import os
+from pathlib import Path
 
 
 def create_folder(folder_path: str):
@@ -50,6 +51,28 @@ def load_barcode_dict(file_name):
             bc_dict = barcode_type
 
     return bc_dict
+
+
+def load_barcode_axis(path):
+    """Read traceratops' headerless integer barcode list, also accepting commas."""
+    path = Path(path)
+    with path.open(encoding="utf-8") as stream:
+        tokens = (
+            " ".join(line.partition("#")[0] for line in stream)
+            .replace(",", " ")
+            .split()
+        )
+    try:
+        barcodes = [int(token) for token in tokens]
+    except ValueError as error:
+        raise ValueError(
+            f"{path}: Barcode axis file must contain integer IDs without a header"
+        ) from error
+    if not barcodes or len(set(barcodes)) != len(barcodes):
+        raise ValueError(
+            f"{path}: Barcode axis requires at least one ID and no duplicate IDs"
+        )
+    return barcodes
 
 
 def save_json(data, file_name):

@@ -49,9 +49,9 @@ class BuildMatrix:
             colormaps
             if colormaps
             else {
-                "PWD_KDE": "terrain",
-                "PWD_median": "terrain",
-                "contact": "coolwarm",
+                "PWD_KDE": "Spectral",
+                "PWD_median": "Spectral",
+                "contact": "RdBu_r",
                 "Nmatrix": "Blues",
             }
         )
