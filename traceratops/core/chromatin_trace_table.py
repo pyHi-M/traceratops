@@ -18,6 +18,7 @@ from traceratops.core.localization_table import (
     build_color_dict,
     decode_rois,
     plots_localization_projection,
+    spotiflow_selection,
 )
 
 font = {"weight": "normal", "size": 22}
@@ -669,6 +670,21 @@ class ChromatinTraceTable:
         print(f"> Number of rows in filtered trace table: {len(trace.data)}")
 
         return intensities_kept
+
+    def filter_by_spotiflow_probability(self, localizations, minimum, missing="keep"):
+        """Filter trace localizations through UUIDs, retaining unknown scores by policy."""
+        selected = spotiflow_selection(localizations, minimum, missing)
+        all_ids = set(map(str, localizations["Buid"]))
+        kept_ids = set(map(str, localizations["Buid"][selected]))
+        keep = np.array(
+            [
+                str(spot_id) in kept_ids
+                or (str(spot_id) not in all_ids and missing == "keep")
+                for spot_id in self.data["Spot_ID"]
+            ],
+            dtype=bool,
+        )
+        self.data = self.data[keep]
 
     @staticmethod
     def _get_localization_intensity_column(localization_table):

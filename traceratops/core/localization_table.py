@@ -306,10 +306,15 @@ class LocalizationTable:
 
         """
 
-        return vstack([table1, table2])
+        return vstack(
+            [ensure_spotiflow_probability(table1), ensure_spotiflow_probability(table2)]
+        )
 
     def plot_distribution_fluxes(
-        self, barcode_map, filename_list=("localization_distribution_fluxes.png",)
+        self,
+        barcode_map,
+        filename_list=("localization_distribution_fluxes.png",),
+        spotiflow_threshold=None,
     ):
         """
         This function will plot:
@@ -331,6 +336,16 @@ class LocalizationTable:
 
         """
         from matplotlib.colors import BoundaryNorm
+
+        output_root, output_ext = os.path.splitext("".join(filename_list))
+        self.plot_spotiflow_probability_distribution(
+            barcode_map,
+            output_root + "_spotiflow_probability" + (output_ext or ".png"),
+            minimum=spotiflow_threshold,
+        )
+        if len(barcode_map) == 0:
+            print("No localizations remain for SNR distribution plotting")
+            return
 
         if self._uses_legacy_distribution_flux_columns(barcode_map):
             print(
@@ -465,6 +480,45 @@ class LocalizationTable:
         # saves figure
         fig.savefig("".join(filename_list), dpi=save_dpi)
 
+        plt.close(fig)
+
+    def plot_spotiflow_probability_distribution(self, table, output_file, minimum=None):
+        """Plot finite confidence scores by barcode, including sparse/empty groups."""
+        table = ensure_spotiflow_probability(table)
+        scores = np.asarray(table["spotiflow_probability"], dtype=float)
+        barcodes = np.sort(np.unique(table["Barcode #"]))
+        fig, ax = plt.subplots(figsize=(12, 6))
+        for position, barcode in enumerate(barcodes):
+            values = scores[(table["Barcode #"] == barcode) & np.isfinite(scores)]
+            if len(values) > 1 and np.ptp(values) > 0:
+                ax.violinplot([values], positions=[position], showmedians=True)
+            elif len(values):
+                ax.scatter(np.full(len(values), position), values, color="steelblue")
+            else:
+                ax.text(position, 0.05, "No scores", rotation=90, ha="center")
+        if not np.isfinite(scores).any():
+            ax.text(
+                0.5,
+                0.5,
+                "No finite Spotiflow probability scores",
+                transform=ax.transAxes,
+                ha="center",
+            )
+        if minimum is not None:
+            ax.axhline(
+                probability_threshold(minimum),
+                color="red",
+                linestyle="--",
+                label="Minimum confidence",
+            )
+            ax.legend()
+        ax.set_xticks(np.arange(len(barcodes)))
+        ax.set_xticklabels(barcodes)
+        ax.set_xlabel("Barcode")
+        ax.set_ylabel("Spotiflow probability score")
+        ax.set_ylim(0, 1)
+        fig.tight_layout()
+        fig.savefig(output_file)
         plt.close(fig)
 
     @staticmethod
@@ -683,8 +737,59 @@ def plots_localization_projection(coord1, coord2, axis, colors, title="" * 3):
 def read_table_from_ecsv(path):
     """Read an astropy Table saved as an ``ecsv`` file."""
     # read ecsv file
-    table = Table.read(path, format="ascii.ecsv")
+    table = ensure_spotiflow_probability(Table.read(path, format="ascii.ecsv"))
 
+    return table
+
+
+def probability_threshold(value):
+    """Validate a confidence cutoff for CLI and Python callers."""
+    value = float(value)
+    if not np.isfinite(value) or not 0 <= value <= 1:
+        raise ValueError("Spotiflow probability threshold must be between 0 and 1")
+    return value
+
+
+def add_spotiflow_filter_arguments(parser):
+    parser.add_argument(
+        "--spotiflow_probability_min",
+        type=probability_threshold,
+        default=None,
+        help="Keep finite Spotiflow scores >= this value (0..1); disabled by default",
+    )
+    parser.add_argument(
+        "--spotiflow_missing",
+        choices=("keep", "drop"),
+        default="keep",
+        help="When confidence filtering is enabled, keep/drop unavailable scores (StarDist or old tables); default keep",
+    )
+
+
+def spotiflow_selection(table, minimum=None, missing="keep"):
+    """Select rows by confidence without reinterpreting unavailable scores."""
+    if missing not in ("keep", "drop"):
+        raise ValueError("spotiflow_missing must be 'keep' or 'drop'")
+    if minimum is None:
+        return np.ones(len(table), dtype=bool)
+    minimum = probability_threshold(minimum)
+    table = ensure_spotiflow_probability(table)
+    scores = np.asarray(table["spotiflow_probability"], dtype=float)
+    finite = np.isfinite(scores)
+    return (finite & (scores >= minimum)) | (~finite & (missing == "keep"))
+
+
+def ensure_spotiflow_probability(table):
+    """Return a copy with unavailable Spotiflow confidence represented by NaN.
+
+    This is a localization-table field, not a chromatin-trace field. SNR and
+    all existing quality metrics retain their meanings.
+    """
+    table = table.copy()
+    name = "spotiflow_probability"
+    if name not in table.colnames:
+        table[name] = np.full(len(table), np.nan, dtype=np.float32)
+    elif hasattr(table[name], "filled"):
+        table[name] = table[name].filled(np.nan)
     return table
 
 
@@ -707,6 +812,7 @@ def create_output_table():
             "mean_intensity",
             "flux",
             "roundness",
+            "spotiflow_probability",
         ),
         dtype=(
             "S2",
@@ -722,6 +828,7 @@ def create_output_table():
             "f4",
             "int",
             "int",
+            "f4",
             "f4",
             "f4",
             "f4",

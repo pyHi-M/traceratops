@@ -119,3 +119,26 @@ def test_save_dat_extension_writes_ecsv_instead(tmp_path):
 
     assert actual_path.exists()
     assert not requested_path.exists()
+
+
+def test_spotiflow_probability_schema_and_legacy(tmp_path):
+    import numpy as np
+
+    from traceratops.core.localization_table import (
+        create_output_table,
+        read_table_from_ecsv,
+    )
+
+    table = create_output_table()
+    assert table.colnames[-1] == "spotiflow_probability"
+    legacy = Table({"Buid": ["one"], "snr": [5.0]})
+    path = tmp_path / "old.ecsv"
+    legacy.write(path, format="ascii.ecsv")
+    loaded = read_table_from_ecsv(path)
+    assert np.isnan(loaded["spotiflow_probability"][0])
+    assert loaded["snr"][0] == 5
+    current = loaded.copy()
+    current["spotiflow_probability"] = [0.8]
+    merged = LocalizationTable().append(legacy, current)
+    assert np.isnan(merged["spotiflow_probability"][0])
+    assert merged["spotiflow_probability"][1] == 0.8

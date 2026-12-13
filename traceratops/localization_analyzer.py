@@ -8,12 +8,17 @@ The script produces a figure with:
 - the snr distribution per barcode
 - scatterplot of the snr versus z
 - scatterplot of roundness versus skew
+- a separate Spotiflow confidence distribution per barcode, with optional cutoff
 """
 
 import argparse
 import os
 
-from traceratops.core.localization_table import LocalizationTable
+from traceratops.core.localization_table import (
+    LocalizationTable,
+    add_spotiflow_filter_arguments,
+    spotiflow_selection,
+)
 from traceratops.script_banner import print_script_banner
 
 
@@ -42,6 +47,7 @@ def parse_arguments():
         default="png",
         help="Output plot format. Default = png.",
     )
+    add_spotiflow_filter_arguments(parser)
     return parser
 
 
@@ -50,6 +56,8 @@ def create_dict_args(args):
     p["localization_file"] = args.localization_file
     p["output_file"] = args.output_file
     p["format"] = args.output_format
+    p["spotiflow_probability_min"] = args.spotiflow_probability_min
+    p["spotiflow_missing"] = args.spotiflow_missing
 
     print("Input parameters\n" + "-" * 15)
     for item in p.keys():
@@ -71,7 +79,19 @@ def run(p):
     barcode_map, _ = localization_table.load(p["localization_file"])
     output_file = get_output_file(p["output_file"], p["format"])
 
-    localization_table.plot_distribution_fluxes(barcode_map, [output_file])
+    threshold = p.get("spotiflow_probability_min")
+    barcode_map = barcode_map[
+        spotiflow_selection(barcode_map, threshold, p.get("spotiflow_missing", "keep"))
+    ]
+    if threshold is not None:
+        localization_table.save(
+            os.path.splitext(output_file)[0] + "_filtered_localizations.ecsv",
+            barcode_map,
+            comments=f"spotiflow_probability_min={threshold}",
+        )
+    localization_table.plot_distribution_fluxes(
+        barcode_map, [output_file], spotiflow_threshold=threshold
+    )
 
     print("Finished execution")
 

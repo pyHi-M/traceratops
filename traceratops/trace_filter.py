@@ -55,7 +55,10 @@ import sys
 import numpy as np
 
 from traceratops.core.chromatin_trace_table import ChromatinTraceTable
-from traceratops.core.localization_table import LocalizationTable
+from traceratops.core.localization_table import (
+    LocalizationTable,
+    add_spotiflow_filter_arguments,
+)
 from traceratops.script_banner import print_script_banner
 
 
@@ -64,6 +67,8 @@ def check_required_arg(args, parser):
     Check that no required arguments are supplied.
     If it's the case, we make a normal code exit with the print of usage help before.
     """
+    if args.spotiflow_probability_min is not None and not args.localization_file:
+        parser.error("--spotiflow_probability_min requires --localization_file")
     if not args.input and not args.pipe:
         print("Error: No argument provided. You must use '--input <file>' or '--pipe'.")
         print("Redirecting to `--help` option:\n")
@@ -122,6 +127,7 @@ def parse_arguments():
         default=None,
     )
 
+    add_spotiflow_filter_arguments(parser)
     psr_intensity = parser.add_argument_group("Localization quality filtering")
     psr_intensity.add_argument(
         "--localization_file", default=None, help="Name of input localizations file."
@@ -292,6 +298,8 @@ def runtime(
     intensity_min=0,
     quality_filters=None,
     output_format="png",
+    spotiflow_probability_min=None,
+    spotiflow_missing="keep",
 ):
     if len(trace_files) <= 0:
         print("No trace file found to process!")
@@ -305,6 +313,8 @@ def runtime(
             )
         )
 
+    if spotiflow_probability_min is not None and not localizations_file:
+        raise ValueError("Spotiflow filtering requires --localization_file")
     quality_filters = quality_filters or {}
     minimum_filters = quality_filters.get("minimum", quality_filters)
     maximum_filters = quality_filters.get("maximum", {})
@@ -370,6 +380,11 @@ def runtime(
 
         trace, file_tag = filter_label(label_to_keep, label_to_remove, trace)
 
+        if spotiflow_probability_min is not None:
+            trace.filter_by_spotiflow_probability(
+                localizations_data, spotiflow_probability_min, spotiflow_missing
+            )
+
         # removes localizations that do not satisfy localization quality thresholds
         print("\n$ Filtering barcodes based on localization quality")
         if (minimum_filters or maximum_filters) and localizations_file:
@@ -413,6 +428,7 @@ def runtime(
             localization_table.plot_distribution_fluxes(
                 filtered_localizations,
                 [f"{output_root}_localization_distribution_fluxes.{output_format}"],
+                spotiflow_threshold=spotiflow_probability_min,
             )
     return len(trace_files)
 
@@ -442,6 +458,8 @@ def main():
         intensity_min=args.intensity_min,
         quality_filters=args_quality_filters_to_dict(args),
         output_format=args.output_format,
+        spotiflow_probability_min=args.spotiflow_probability_min,
+        spotiflow_missing=args.spotiflow_missing,
     )
 
     print(f"Processed <{n_traces_processed}> trace file(s)\n")

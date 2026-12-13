@@ -76,3 +76,19 @@ localizations whose `Buid` values are present as `Spot_ID` values in the final
 filtered trace table, after all trace filters have run. The same filtered
 localization table is used for the `*_localization_distribution_fluxes` plot, so
 that the spot statistics describe the spots kept in the trace table.
+
+
+## Filter by Spotiflow confidence
+
+```bash
+trace_filter --input Trace.ecsv --localization_file Localizations.ecsv \
+  --spotiflow_probability_min 0.8 --spotiflow_missing keep
+```
+
+Trace rows are matched to localization confidence through `Spot_ID`/`Buid`.
+The saved filtered localization table follows the retained trace UUIDs. The
+confidence cutoff combines with existing SNR, intensity and shape filters.
+It is disabled by default. `keep` preserves unavailable scores (including
+StarDist NaNs and unmatched UUIDs); use `drop` to require a finite score meeting
+the inclusive cutoff. A confidence distribution plot is saved alongside the
+existing localization QC plot, with the cutoff marked.
