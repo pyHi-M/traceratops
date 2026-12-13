@@ -306,7 +306,9 @@ class LocalizationTable:
 
         """
 
-        return vstack([table1, table2])
+        return vstack(
+            [ensure_spotiflow_probability(table1), ensure_spotiflow_probability(table2)]
+        )
 
     def plot_distribution_fluxes(
         self, barcode_map, filename_list=("localization_distribution_fluxes.png",)
@@ -683,8 +685,23 @@ def plots_localization_projection(coord1, coord2, axis, colors, title="" * 3):
 def read_table_from_ecsv(path):
     """Read an astropy Table saved as an ``ecsv`` file."""
     # read ecsv file
-    table = Table.read(path, format="ascii.ecsv")
+    table = ensure_spotiflow_probability(Table.read(path, format="ascii.ecsv"))
 
+    return table
+
+
+def ensure_spotiflow_probability(table):
+    """Return a copy with unavailable Spotiflow confidence represented by NaN.
+
+    This is a localization-table field, not a chromatin-trace field. SNR and
+    all existing quality metrics retain their meanings.
+    """
+    table = table.copy()
+    name = "spotiflow_probability"
+    if name not in table.colnames:
+        table[name] = np.full(len(table), np.nan, dtype=np.float32)
+    elif hasattr(table[name], "filled"):
+        table[name] = table[name].filled(np.nan)
     return table
 
 
@@ -707,6 +724,7 @@ def create_output_table():
             "mean_intensity",
             "flux",
             "roundness",
+            "spotiflow_probability",
         ),
         dtype=(
             "S2",
@@ -722,6 +740,7 @@ def create_output_table():
             "f4",
             "int",
             "int",
+            "f4",
             "f4",
             "f4",
             "f4",
