@@ -32,3 +32,20 @@ pyHiM exports Gaussian-refined coordinates in the primary localization table and
 retains Spotiflow's native learned subpixel coordinates in a companion audit ECSV,
 linked by the same `Buid` for exported detections. Confidence is available directly
 in the primary table; reading the audit file is optional for routine tracing.
+
+
+### Confidence filtering and per-barcode plots
+
+`trace_filter`, `localization_analyzer`, and `localization_merge` accept
+`--spotiflow_probability_min 0.8`. The cutoff is inclusive (`score >= 0.8`),
+validated in [0,1], and disabled by default. `--spotiflow_missing keep` is the
+default when filtering is enabled: NaN, masked, absent or otherwise nonfinite
+scores are retained, so StarDist/legacy detections are not silently discarded.
+Use `--spotiflow_missing drop` to retain only scored detections passing the cutoff.
+This policy also applies to trace UUIDs absent from the supplied localization file.
+
+Each tool generates an additional `*_spotiflow_probability.png` (or selected
+plot format) showing finite score distributions by barcode. The confidence
+cutoff is drawn as a red dashed line when enabled. Sparse, constant-score,
+empty, and unscored barcode groups are supported. These plots describe scores,
+not calibrated biological probabilities. Existing SNR plots remain available.

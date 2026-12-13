@@ -67,3 +67,20 @@ release. `.4dn` files are also supported.
   `localization_distribution_fluxes.<format>`.
 - If `--output_file` includes an extension, it is replaced by the selected
   `--format` value.
+
+
+## Spotiflow confidence
+
+```bash
+localization_analyzer -L Localizations.ecsv -o quality.png \
+  --spotiflow_probability_min 0.8 --spotiflow_missing drop
+```
+
+Confidence filtering is optional and disabled by default. When enabled, the
+analyzer saves `quality_filtered_localizations.ecsv`. Existing quality plots
+are computed from the selected rows, and `quality_spotiflow_probability.png`
+shows per-barcode finite score distributions and the inclusive minimum cutoff.
+Use `--spotiflow_missing keep` (default) to retain unscored/StarDist rows or
+`drop` to require finite confidence. Omit the cutoff to inspect the complete
+score distributions before choosing a threshold. Empty/unscored groups are
+annotated; their probabilities are not inferred from SNR.

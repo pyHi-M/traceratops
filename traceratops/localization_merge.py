@@ -6,8 +6,8 @@ This script is designed to work with localization tables containing spatial coor
 and related metadata for microscopy or imaging analysis.
 
 The script takes localization files as input via stdin (e.g., through piping or redirection)
-and merges them into a single output file. It preserves all data from the original files
-while combining them into one comprehensive table.
+and merges them into a single output file. It combines data from the original files into one table, with optional
+Spotiflow confidence filtering and per-barcode confidence distributions.
 """
 
 import argparse
@@ -15,7 +15,11 @@ import os
 import select
 import sys
 
-from traceratops.core.localization_table import LocalizationTable
+from traceratops.core.localization_table import (
+    LocalizationTable,
+    add_spotiflow_filter_arguments,
+    spotiflow_selection,
+)
 from traceratops.script_banner import print_script_banner
 
 
@@ -29,6 +33,7 @@ def parse_arguments():
     parser.add_argument(
         "-O", "--output_folder", help="Output folder name. Default = ./"
     )
+    add_spotiflow_filter_arguments(parser)
     return parser
 
 
@@ -42,6 +47,8 @@ def create_dict_args(args):
         p["output_file"] = args.output_file
     else:
         p["output_file"] = "merged_localizations.ecsv"
+    p["spotiflow_probability_min"] = args.spotiflow_probability_min
+    p["spotiflow_missing"] = args.spotiflow_missing
     p["loc_files"] = []
     if select.select(
         [
@@ -80,7 +87,7 @@ def appends_traces(loc_files):
 
 
 def load_localizations(loc_files=[]):
-    if len(loc_files) > 1:
+    if len(loc_files) >= 1:
         # user provided a list of files to concatenate
         collected_tables, number_loc_tables = appends_traces(loc_files)
     print(f"Read and accumulated {number_loc_tables} localization files")
@@ -96,12 +103,23 @@ def run(p):
         print("Folder created: {}".format(p["outputFolder"]))
     # loads and merges traces
     collected_tables, number_loc_tables = load_localizations(loc_files=p["loc_files"])
+    threshold = p.get("spotiflow_probability_min")
+    collected_tables = collected_tables[
+        spotiflow_selection(
+            collected_tables, threshold, p.get("spotiflow_missing", "keep")
+        )
+    ]
     # saves merged trace table
     output_file = os.path.join(p["outputFolder"], p["output_file"])
     localizations.save(
         output_file,
         collected_tables,
         comments="appended_loc_files=" + str(number_loc_tables),
+    )
+    localizations.plot_spotiflow_probability_distribution(
+        collected_tables,
+        os.path.splitext(output_file)[0] + "_spotiflow_probability.png",
+        minimum=threshold,
     )
     print(f"$ Saved merged file to: {output_file}")
     print("Finished execution")

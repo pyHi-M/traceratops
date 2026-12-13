@@ -46,3 +46,17 @@ $ find . -name "*.ecsv" | localization_merge [options]
 - Input files must be in a format readable by the LocalizationTable.load() method
 - Output is saved in ECSV (Enhanced Character Separated Values) format
 - The script reports the number of localizations in each file and the final merged file
+
+
+## Filter merged localizations by Spotiflow confidence
+
+```bash
+printf '%s\n' first.ecsv second.ecsv | localization_merge \
+  -o merged.ecsv --spotiflow_probability_min 0.8 --spotiflow_missing keep
+```
+
+The optional inclusive cutoff is applied after merging; a single input file is
+also supported. Missing/NaN confidence is retained by default; `drop` requires
+a finite score meeting the cutoff. Without a cutoff, all rows are retained.
+The tool writes `merged_spotiflow_probability.png` with finite score distributions
+per barcode and marks the cutoff when enabled.
